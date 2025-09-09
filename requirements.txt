@@ -10,3 +10,6 @@ Jinja2>=3.0.0
 itsdangerous>=2.0.0
 click>=8.0.0
 MarkupSafe>=2.0.0
+streamlit>=1.24.0
+plotly>=5.13.0
+sqlalchemy>=2.0.0

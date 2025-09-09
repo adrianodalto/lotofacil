@@ -1,16 +1,15 @@
 import os
 import sys
 import pandas as pd
-from backend.database import create_tables, DATABASE_FILE
+from backend.database import get_db, DATABASE_PATH
 from backend.lotofacil import LotofacilAnalyzer
 
 def test_db_population():
     print("Testing database population...")
     
-    # Ensure the database file exists
-    if not os.path.exists(DATABASE_FILE):
-        print(f"Database file not found at {DATABASE_FILE}. Creating tables...")
-        create_tables()
+    # Ensure the database is initialized (this will also run migrations)
+    db_instance = get_db()
+    print(f"Database file: {DATABASE_PATH}")
     
     # Initialize the analyzer
     analyzer = LotofacilAnalyzer()

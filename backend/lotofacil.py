@@ -24,14 +24,23 @@ class LotofacilAnalyzer:
     def carregar_concursos(self, concurso_id: Optional[int] = None, limit: Optional[int] = None) -> pd.DataFrame:
         """Load contests from the database, optionally by ID or with a limit."""
         with self._get_connection() as conn:
-            query = "SELECT id, data, bola1, bola2, bola3, bola4, bola5, bola6, bola7, bola8, bola9, bola10, bola11, bola12, bola13, bola14, bola15 FROM concursos"
+            query = """
+                SELECT
+                    c.id,
+                    c.data_sorteio,
+                    GROUP_CONCAT(cn.numero ORDER BY cn.ordem) AS numeros_sorteados
+                FROM
+                    concursos c
+                JOIN
+                    concurso_numero cn ON c.id = cn.concurso_id
+            """
             params = []
             
             if concurso_id:
-                query += " WHERE id = ?"
+                query += " WHERE c.id = ?"
                 params.append(concurso_id)
             
-            query += " ORDER BY id DESC" # Always order by ID descending for latest contests first
+            query += " GROUP BY c.id, c.data_sorteio ORDER BY c.id DESC" # Group and order by ID descending for latest contests first
 
             if limit:
                 query += " LIMIT ?"
@@ -39,31 +48,48 @@ class LotofacilAnalyzer:
             
             df = pd.read_sql_query(query, conn, params=params)
             
-            # Convert bola columns to a list of numbers
+            # Convert 'numeros_sorteados' string to a list of integers
             if not df.empty:
-                bola_cols = [f'bola{i}' for i in range(1, 16)]
-                df['numeros'] = df[bola_cols].values.tolist()
-                df = df.drop(columns=bola_cols) # Drop individual bola columns
+                df['numeros'] = df['numeros_sorteados'].apply(lambda x: [int(n) for n in x.split(',')])
+                df = df.drop(columns=['numeros_sorteados']) # Drop the string column
+                df = df.rename(columns={'data_sorteio': 'data'}) # Rename for consistency with old code
             
             return df
 
-    def salvar_concurso(self, concurso_id: int, data: str, bolas: List[int]) -> bool:
-        """Save a contest to the database."""
-        if len(bolas) != 15:
+    def salvar_concurso(self, concurso_id: int, data: str, numeros: List[int]) -> bool:
+        """Save a contest and its numbers to the database."""
+        if len(numeros) != 15:
             print("Error: A contest must have exactly 15 numbers.")
             return False
         try:
             with self._get_connection() as conn:
                 cursor = conn.cursor()
+                
+                # Insert into concursos table
                 cursor.execute(
                     """
-                    INSERT OR REPLACE INTO concursos (id, data, bola1, bola2, bola3, bola4, bola5,
-                                                    bola6, bola7, bola8, bola9, bola10,
-                                                    bola11, bola12, bola13, bola14, bola15)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT OR REPLACE INTO concursos (id, data_sorteio)
+                    VALUES (?, ?)
                     """,
-                    (concurso_id, data, *bolas)
+                    (concurso_id, data)
                 )
+                
+                # Insert into concurso_numero junction table
+                # First, delete existing numbers for this contest to handle REPLACE logic
+                cursor.execute(
+                    "DELETE FROM concurso_numero WHERE concurso_id = ?",
+                    (concurso_id,)
+                )
+                
+                # Then insert new numbers
+                for i, numero in enumerate(sorted(numeros)): # Ensure numbers are sorted for consistent 'ordem'
+                    cursor.execute(
+                        """
+                        INSERT INTO concurso_numero (concurso_id, numero, ordem)
+                        VALUES (?, ?, ?)
+                        """,
+                        (concurso_id, numero, i + 1) # ordem starts from 1
+                    )
                 conn.commit()
             return True
         except Exception as e:
